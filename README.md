@@ -36,7 +36,8 @@ Display-Case-GC9A01/
 │   ├── esp32_starfield/          # Warp starfield demo (no WiFi)
 │   ├── esp32_matrix/             # Matrix rain demo (no WiFi)
 │   ├── esp32_fire/               # demoscene fire demo (no WiFi)
-│   └── esp32_plasma/             # full-color plasma demo (no WiFi)
+│   ├── esp32_plasma/             # full-color plasma demo (no WiFi)
+│   └── esp32_minecraft/          # spinning Minecraft grass block (no WiFi)
 ├── puck/                         # round puck variant (own STL/3MF/STEP, Fusion source)
 ├── docs/                         # GitHub Pages web flasher + wiring diagram
 └── BOM.md                        # bill of materials
@@ -72,6 +73,7 @@ desktop, plug the ESP32-C3 in via USB-C, and click a flash button. That's it.
   - **Matrix Rain** — falling glyph columns with fading trails
   - **Fire** — old-school demoscene fire simulation
   - **Plasma** — full-color plasma waves cycling through the rainbow
+  - **Minecraft Block** — a floating, slowly spinning textured grass block
 
 #### HUD first-time setup
 
