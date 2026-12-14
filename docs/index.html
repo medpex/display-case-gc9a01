@@ -129,21 +129,21 @@
   <p class="note">
     On first boot the HUD shows <b>“WiFi Setup — join hotspot: GC9A01-HUD-Setup”</b>.
     Connect your phone/laptop to that WiFi network; a captive portal opens (if not, open
-    <code>http://192.168.4.1</code>) where you:
+    <code>http://192.168.4.1</code>). Tap <b>Configure</b> — one page holds everything:
   </p>
   <ol class="note">
     <li>pick your home WiFi and enter the password,</li>
     <li>choose the <b>display language</b>: Deutsch, English, Español, Português or Русский,</li>
-    <li>optionally set <b>City</b> (display label), <b>Latitude</b>, <b>Longitude</b> and
-        <b>Timezone</b> (POSIX, e.g. <code>CET-1CEST,M3.5.0,M10.5.0/3</code>) for weather &amp; clock.</li>
+    <li>pick your city from the <b>quick pick</b> list (fills name, latitude, longitude &amp; timezone)
+        or enter them yourself; the <b>timezone</b> can also be chosen from a list.</li>
   </ol>
   <p class="note">
     Settings are stored on the device (flash/NVS). Time comes from NTP, weather from
     <a href="https://open-meteo.com" target="_blank">Open-Meteo</a> (no API key). No cloud, no account,
     no telemetry. Defaults to Berlin / German if you skip the fields. To change language, WiFi or location later,
     reset or power-cycle the device <b>3 times in a row</b> (each within ~5&nbsp;s after the display
-    lights up) — the setup hotspot opens again; the <b>Setup</b> menu entry changes language/location
-    without re-entering the WiFi password.
+    lights up) — the setup hotspot opens again. Leave SSID &amp; password empty and press <b>Save</b>
+    to keep the current WiFi.
   </p>
 
   <footer>
