@@ -66,8 +66,9 @@ Open **<https://medpex.github.io/display-case-gc9a01/>** in Chrome or Edge on a
 desktop, plug the ESP32-C3 in via USB-C, and click a flash button. That's it.
 
 - **GC9A01 HUD** — rotating info display: clock, weather, daylight/sun arc and date,
-  with a short random animation show once per hour. WiFi and location are set up in
-  the browser on first boot (see below). No cloud, no account, no telemetry.
+  with a short random animation show once per hour. WiFi, display language and location
+  are set up in the browser on first boot (see below). UI languages: **Deutsch, English,
+  Español, Português, Русский**. No cloud, no account, no telemetry.
 - **Demos** (no WiFi, no setup, run instantly):
   - **Warp Starfield** — flicker-free warp-speed flight through the stars
   - **Matrix Rain** — falling glyph columns with fading trails
@@ -81,12 +82,21 @@ On first boot the HUD opens a WiFi hotspot **`GC9A01-HUD-Setup`**. Connect a
 phone/laptop to it; a captive portal appears where you:
 
 1. select your home WiFi and enter the password;
-2. optionally set **City** (display label), **Latitude**, **Longitude** and
+2. choose the **display language** (Deutsch / English / Español / Português / Русский);
+3. optionally set **City** (display label), **Latitude**, **Longitude** and
    **Timezone** (POSIX, e.g. `CET-1CEST,M3.5.0,M10.5.0/3`) for weather and the clock.
 
+If the portal page does not pop up by itself, open **`http://192.168.4.1`** in the
+browser while connected to the hotspot. The portal stays open for 3 minutes.
+
 Settings are saved on the device (NVS). Time comes from NTP, weather from
-[Open-Meteo](https://open-meteo.com) (no API key). Defaults to Berlin if you skip the
-location fields. To change WiFi/location later, flash again — an erase re-opens the portal.
+[Open-Meteo](https://open-meteo.com) (no API key). Defaults to Berlin / German if you
+skip the fields.
+
+**Change language, WiFi or location later:** reset or power-cycle the device **3 times
+in a row**, each time within ~5 s after the display lights up. The hotspot
+`GC9A01-HUD-Setup` opens again with your current settings; the **Setup** menu entry
+changes language/location without re-entering the WiFi password.
 
 ### 2. Self-compile (arduino-cli)
 
@@ -106,7 +116,8 @@ arduino-cli compile --upload -p /dev/cu.usbmodemXXXX \
 ```
 
 > Default location can also be changed in `Firmware/esp32_hud/esp32_hud.ino`
-> (`DEF_CITY` / `DEF_LAT` / `DEF_LON` / `DEF_TZ`) before compiling.
+> (`DEF_CITY` / `DEF_LAT` / `DEF_LON` / `DEF_TZ` / `DEF_LANG`) before compiling.
+> All UI texts live in `Firmware/esp32_hud/i18n.h` (one table per language).
 
 ## Print settings
 
