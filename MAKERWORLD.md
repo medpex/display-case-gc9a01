@@ -61,14 +61,17 @@ Snap-Fit. Druckt **ohne Support** (nur eine kurze, frei druckende Brücke über 
 Über den **Web-Flasher** (Chrome/Edge am Desktop) flashst du per Klick:
 - **GC9A01 HUD** — rotierendes Info-Display: Uhr · Wetter · Sonnenstand/Tageslicht · Datum,
   dazu einmal pro Stunde eine kleine Animations-Show. WLAN & Ort werden beim ersten Start
-  bequem im Browser eingerichtet (Captive-Portal).
+  bequem im Browser eingerichtet (Captive-Portal). Sprachen: Deutsch · English · Español ·
+  Português · Русский.
 - **4 Demos ohne Setup:** Warp Starfield · Matrix Rain · Fire · Plasma
 
 **👉 Web-Flasher:** https://medpex.github.io/display-case-gc9a01/
 
 **HUD-Ersteinrichtung:** Beim 1. Start spannt das Display den WLAN-Hotspot
-`GC9A01-HUD-Setup` auf → damit verbinden → WLAN wählen und optional Ort (Stadt/Breite/Länge)
-+ Zeitzone setzen. Danach: Zeit per NTP, Wetter per Open-Meteo — **kein API-Key, kein
+`GC9A01-HUD-Setup` auf → damit verbinden (Portal öffnet sich, sonst `http://192.168.4.1`) →
+WLAN wählen, **Sprache** wählen und optional Ort (Stadt/Breite/Länge) + Zeitzone setzen.
+Später ändern: Gerät **3× hintereinander** resetten/einstecken (jeweils innerhalb ~5 s) →
+Setup-Hotspot öffnet sich wieder. Danach: Zeit per NTP, Wetter per Open-Meteo — **kein API-Key, kein
 Account, keine Cloud, keine Telemetrie.** Ohne Ortsangabe: Default Berlin.
 
 #### 🔧 Verkabelung (GC9A01 → ESP32-C3 Super Mini)
@@ -127,13 +130,16 @@ Prints **without supports** (only a short self-bridging span over the USB-C port
 #### 💻 Flash firmware in your browser — no software
 Using the **web flasher** (Chrome/Edge on desktop), flash with one click:
 - **GC9A01 HUD** — rotating info display: clock · weather · daylight/sun arc · date, plus a
-  short animation show once an hour. WiFi & location are set up in the browser on first boot.
+  short animation show once an hour. WiFi, language & location are set up in the browser on
+  first boot. Languages: Deutsch · English · Español · Português · Русский.
 - **4 zero-setup demos:** Warp Starfield · Matrix Rain · Fire · Plasma
 
 **👉 Web flasher:** https://medpex.github.io/display-case-gc9a01/
 
 **HUD first-time setup:** on first boot it opens a WiFi hotspot `GC9A01-HUD-Setup` → connect →
-pick your WiFi and optionally set City/Latitude/Longitude + Timezone. Time via NTP, weather via
+pick your WiFi, choose the **language** and optionally set City/Latitude/Longitude + Timezone
+(portal pops up, otherwise open `http://192.168.4.1`). To change it later, reset/re-plug the
+device **3× in a row** (each within ~5 s) and the setup hotspot opens again. Time via NTP, weather via
 Open-Meteo — **no API key, no account, no cloud, no telemetry.** Defaults to Berlin.
 
 #### 🔧 Wiring (GC9A01 → ESP32-C3 Super Mini)

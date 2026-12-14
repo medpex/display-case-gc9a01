@@ -1,15 +1,18 @@
 /*
  * GC9A01 HUD  -  ESP32-C3 Super Mini + GC9A01 (240x240 round)
  * Rotating info display: Clock | Weather | Sun/Daylight | Date  (+ AURORA show)
+ * UI languages: Deutsch, English, Español, Português, Русский (chosen in the setup portal)
  *
- * White-label build — contains NO personal data. WiFi, location and timezone are
- * configured by the end user through a captive-portal on first boot:
+ * White-label build — contains NO personal data. WiFi, language, location and timezone
+ * are configured by the end user through a captive-portal on first boot:
  *   1) Flash, then power the device.
  *   2) It opens a WiFi hotspot "GC9A01-HUD-Setup" — join it with a phone/laptop.
- *   3) Pick your WiFi and (optionally) set City / Latitude / Longitude / Timezone.
+ *   3) Pick your WiFi, the display language and (optionally) City / Latitude /
+ *      Longitude / Timezone.
  *   4) Settings are stored in flash (NVS); the clock/weather then run via NTP + Open-Meteo.
- * To change WiFi or location later: erase flash and re-flash, or hold no button —
- * simply re-open the portal by flashing again.
+ * To change WiFi, language or location later: power-cycle (or reset) the device
+ * 3 times in a row, each time within ~5 s of the display lighting up. The setup
+ * portal then opens again with the current values pre-filled.
  *
  * Weather: Open-Meteo (no API key). Time: NTP. No cloud account, no telemetry.
  *
@@ -28,6 +31,8 @@
 #include <time.h>
 #include <sys/time.h>
 #include <math.h>
+#include <font/glcdfont.h>   // classic 5x7 font table (used by the UTF-8 text renderer)
+#include "i18n.h"            // UI strings DE/EN/ES/PT/RU + extra glyphs
 
 // loopTask stack bump (inline TLS fetch needs headroom)
 SET_LOOP_TASK_STACK_SIZE(16 * 1024);
@@ -49,9 +54,16 @@ static const char* DEF_CITY = "BERLIN";
 static const char* DEF_LAT  = "52.5200";
 static const char* DEF_LON  = "13.4050";
 static const char* DEF_TZ   = "CET-1CEST,M3.5.0,M10.5.0/3";   // POSIX TZ (Europe/Berlin incl. DST)
+static const char* DEF_LANG = "de";                             // de | en | es | pt | ru
+
+// Re-open the setup portal: reset/power-cycle this many times, each within RESET_WINDOW_MS.
+static const uint8_t  RESET_COUNT_PORTAL = 3;
+static const uint32_t RESET_WINDOW_MS    = 5000;
 
 // runtime config (loaded from NVS or defaults)
-char cfgCity[24], cfgLat[16], cfgLon[16], cfgTz[48];
+char cfgCity[24], cfgLat[16], cfgLon[16], cfgTz[48], cfgLang[4];
+Lang lang = LANG_DE;
+#define TR (LANGS[lang])         // current language string table
 char wxUrl[352];                 // built from cfgLat/cfgLon at boot
 Preferences prefs;
 bool shouldSaveCfg = false;
@@ -109,18 +121,28 @@ uint8_t screen = 0;
 bool rebootedToday = false;
 uint32_t transStart = 0; bool inTransition = false;
 
-static const char* WD[] = {"Sonntag","Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag"};
-static const char* MO[] = {"Jan","Feb","Maerz","April","Mai","Juni","Juli","Aug","Sep","Okt","Nov","Dez"};
 
 // ================= drawing helpers =================
 static inline void polar(float deg, float len, float &x, float &y) {
   float r = deg * (float)M_PI / 180.0f;
   x = CX + sinf(r) * len; y = CY - cosf(r) * len;
 }
-static int textW(const char* s, uint8_t sz) { return (int)strlen(s) * 6 * sz; }
+// UTF-8 text: 6 px per character (5 px glyph + 1 px gap), scaled by sz.
+static int textW(const char* s, uint8_t sz) { return utf8Len(s) * 6 * sz; }
 static int printAt(int x, int yTop, const char* s, uint8_t sz, uint16_t col) {
-  gfx->setTextColor(col); gfx->setTextSize(sz); gfx->setCursor(x, yTop); gfx->print(s);
-  return x + textW(s, sz);
+  while (*s) {
+    uint8_t cols[5]; glyphCols(utf8Next(&s), font, cols);
+    for (int i = 0; i < 5; i++) {
+      uint8_t line = cols[i];
+      for (int j = 0; j < 8 && line; j++, line >>= 1)
+        if (line & 1) {
+          if (sz == 1) gfx->drawPixel(x + i, yTop + j, col);
+          else gfx->fillRect(x + i * sz, yTop + j * sz, sz, sz, col);
+        }
+    }
+    x += 6 * sz;
+  }
+  return x;
 }
 static void centerText(int cx, int cy, const char* s, uint8_t sz, uint16_t col) {
   printAt(cx - textW(s, sz) / 2, cy - 4 * sz, s, sz, col);
@@ -167,16 +189,16 @@ static void easter(int y, int &mon, int &day) {
 }
 static const char* holiday(const struct tm &ti) {
   int y=ti.tm_year+1900, m=ti.tm_mon+1, d=ti.tm_mday;
-  if (m==1&&d==1) return "Neujahr";
-  if (m==5&&d==1) return "Tag der Arbeit";
-  if (m==10&&d==3) return "Tag dt. Einheit";
-  if (m==12&&d==25) return "1. Weihnacht";
-  if (m==12&&d==26) return "2. Weihnacht";
+  if (m==1&&d==1) return TR.hNewYear;
+  if (m==5&&d==1) return TR.hLabour;
+  if (m==10&&d==3) return TR.hUnity;
+  if (m==12&&d==25) return TR.hXmas1;
+  if (m==12&&d==26) return TR.hXmas2;
   int em,ed; easter(y,em,ed); long diff = -daysUntil(y,em,ed);
-  if (diff==-2) return "Karfreitag";
-  if (diff==1)  return "Ostermontag";
-  if (diff==39) return "Himmelfahrt";
-  if (diff==50) return "Pfingstmontag";
+  if (diff==-2) return TR.hGoodFri;
+  if (diff==1)  return TR.hEasterMon;
+  if (diff==39) return TR.hAscension;
+  if (diff==50) return TR.hWhitMon;
   return nullptr;
 }
 
@@ -218,10 +240,10 @@ static bool fetchWeather() {
 
 // ================= weather icons =================
 static const char* wxLabel(int c) {
-  if (c==0) return "Klar"; if (c==1) return "Heiter"; if (c==2) return "Wolkig"; if (c==3) return "Bedeckt";
-  if (c==45||c==48) return "Nebel"; if (c>=51&&c<=57) return "Niesel"; if (c>=61&&c<=67) return "Regen";
-  if (c>=71&&c<=77) return "Schnee"; if (c>=80&&c<=82) return "Schauer"; if (c>=85&&c<=86) return "Schneeschauer";
-  if (c>=95) return "Gewitter"; return "--";
+  if (c==0) return TR.wClear; if (c==1) return TR.wMainly; if (c==2) return TR.wPartly; if (c==3) return TR.wOvercast;
+  if (c==45||c==48) return TR.wFog; if (c>=51&&c<=57) return TR.wDrizzle; if (c>=61&&c<=67) return TR.wRain;
+  if (c>=71&&c<=77) return TR.wSnow; if (c>=80&&c<=82) return TR.wShowers; if (c>=85&&c<=86) return TR.wSnowShowers;
+  if (c>=95) return TR.wThunder; return "--";
 }
 static void drawWxIcon(int cx, int cy, int c) {
   bool rain=(c>=51&&c<=67)||(c>=80&&c<=82)||c>=95, snow=(c>=71&&c<=77)||(c>=85&&c<=86);
@@ -239,8 +261,21 @@ static void drawWxIcon(int cx, int cy, int c) {
 }
 
 // ================= screens =================
+// Build "weekday . day month" in the order/format of the current language (TR.dateFmt).
+static void formatDateLine(const struct tm &ti, char* out, size_t n) {
+  size_t o = 0; out[0] = '\0';
+  for (const char* f = TR.dateFmt; *f && o + 1 < n; f++) {
+    char tmp[48];
+    if      (*f == 'W') strlcpy(tmp, TR.wd[ti.tm_wday], sizeof(tmp));
+    else if (*f == 'M') strlcpy(tmp, TR.mo[ti.tm_mon], sizeof(tmp));
+    else if (*f == 'D') snprintf(tmp, sizeof(tmp), "%d", ti.tm_mday);
+    else { tmp[0] = *f; tmp[1] = '\0'; }
+    o = strlcat(out, tmp, n);
+  }
+}
+
 static void screenClock(const struct tm &ti, float subsec) {
-  char eb[36]; snprintf(eb, sizeof(eb), "%s . %d. %s", WD[ti.tm_wday], ti.tm_mday, MO[ti.tm_mon]);
+  char eb[64]; formatDateLine(ti, eb, sizeof(eb));
   eyebrow(eb, L_STEEL);
   char t[8]; snprintf(t, sizeof(t), "%02d:%02d", ti.tm_hour, ti.tm_min);
   centerText(120, 102, t, 6, L_IVORY);
@@ -248,14 +283,15 @@ static void screenClock(const struct tm &ti, float subsec) {
   gfx->fillRoundRect(bx, by, bw, 4, 2, L_HAIR);
   float sf = (ti.tm_sec + subsec) / 60.0f; int fw = (int)(sf * bw);
   if (fw > 0) gfx->fillRoundRect(bx, by, fw, 4, 2, L_ICE);
-  char kw[10]; strftime(kw, sizeof(kw), "KW %V", &ti); centerText(120, 176, kw, 1, L_STEEL);
+  char wk[4]; strftime(wk, sizeof(wk), "%V", &ti);
+  char kw[16]; snprintf(kw, sizeof(kw), "%s %d", TR.wk, atoi(wk)); centerText(120, 176, kw, 1, L_STEEL);
   navPips(0, 4);
 }
 
 static void screenWeather(const struct tm &ti, float subsec) {
   (void)subsec;
   eyebrow(cfgCity, L_STEEL);
-  if (!wx.valid){ centerText(120,104,"WETTER LAEDT",2,L_AMBER);
+  if (!wx.valid){ centerText(120,104,TR.wxLoading,2,L_AMBER);
     char e[20]; snprintf(e,sizeof(e),"http=%d",wxErr); centerText(120,132,e,1,L_STEEL); navPips(1,4); return; }
   char t[6]; snprintf(t,sizeof(t),"%.0f",wx.t);
   int w=textW(t,6), sx=86-w/2, yt=96-24;
@@ -278,7 +314,7 @@ static void screenWeather(const struct tm &ti, float subsec) {
 
 static void screenSun(const struct tm &ti, float subsec) {
   (void)subsec;
-  eyebrow("SONNE", L_STEEL);
+  eyebrow(TR.sun, L_STEEL);
   gfx->fillRect(0, 150, 240, 90, L_WELL_D);
   gfx->drawFastHLine(20, 150, 200, L_STEEL);
   int prevx=40, prevy=150;
@@ -296,25 +332,26 @@ static void screenSun(const struct tm &ti, float subsec) {
   if (sr>0 && ss>sr){ int len=ss-sr; char dl[8]; snprintf(dl,sizeof(dl),"%d:%02d",len/60,len%60);
     centerText(120,112,dl,5,L_IVORY); }
   else centerText(120,112,"--:--",5,L_STEEL);
-  centerText(120,136,"TAGESLICHT",1,L_STEEL);
+  centerText(120,136,TR.daylight,1,L_STEEL);
   printAt(46,166,wx.sunrise,1,L_IVORY); printAt(196-textW(wx.sunset,1),166,wx.sunset,1,L_IVORY);
-  centerText(52,178,"auf",1,L_STEEL); centerText(190,178,"unter",1,L_STEEL);
+  centerText(52,178,TR.rise,1,L_STEEL); centerText(190,178,TR.set,1,L_STEEL);
   navPips(2,4);
 }
 
 static void screenDate(const struct tm &ti, float subsec) {
   (void)subsec;
-  eyebrow("HEUTE", L_STEEL);
+  eyebrow(TR.today, L_STEEL);
   const char* hn = holiday(ti);
   if (hn) centerText(120,50,hn,1,L_AMBER);
-  centerText(120,72,WD[ti.tm_wday],2,L_IVORY);
+  // long weekday names (e.g. "Segunda-feira") fall back to size 1 so they stay inside the circle
+  centerText(120,72,TR.wd[ti.tm_wday],textW(TR.wd[ti.tm_wday],2)<=200?2:1,L_IVORY);
   char dd[4]; snprintf(dd,sizeof(dd),"%d",ti.tm_mday); centerText(120,118,dd,7,L_IVORY);
-  char my[16]; snprintf(my,sizeof(my),"%s %d",MO[ti.tm_mon],ti.tm_year+1900); centerText(120,162,my,1,L_STEEL);
+  char my[32]; snprintf(my,sizeof(my),"%s %d",TR.mo[ti.tm_mon],ti.tm_year+1900); centerText(120,162,my,1,L_STEEL);
   char kwb[4]; strftime(kwb,sizeof(kwb),"%V",&ti); int kw=atoi(kwb);
   int x0=44,x1=196,y=184;
   for (int w=1; w<=52; w++){ int x=x0+(w-1)*(x1-x0)/51; bool on=(w==kw);
     gfx->drawFastVLine(x, on?y-5:y-2, on?7:4, on?L_AMBER:L_STEEL); }
-  char kl[10]; snprintf(kl,sizeof(kl),"KW %d",kw); centerText(120,200,kl,1,L_STEEL);
+  char kl[16]; snprintf(kl,sizeof(kl),"%s %d",TR.wk,kw); centerText(120,200,kl,1,L_STEEL);
   navPips(3,4);
 }
 
@@ -397,13 +434,52 @@ static void loadConfig() {
   strlcpy(cfgLat,  prefs.getString("lat",  DEF_LAT ).c_str(), sizeof(cfgLat));
   strlcpy(cfgLon,  prefs.getString("lon",  DEF_LON ).c_str(), sizeof(cfgLon));
   strlcpy(cfgTz,   prefs.getString("tz",   DEF_TZ  ).c_str(), sizeof(cfgTz));
+  strlcpy(cfgLang, prefs.getString("lang", DEF_LANG).c_str(), sizeof(cfgLang));
   prefs.end();
+  lang = langFromCode(cfgLang);
+  strlcpy(cfgLang, LANG_CODE[lang], sizeof(cfgLang));   // normalise unknown values
 }
 static void saveConfig() {
   prefs.begin("hud", false);
   prefs.putString("city", cfgCity); prefs.putString("lat", cfgLat);
   prefs.putString("lon", cfgLon);   prefs.putString("tz",  cfgTz);
+  prefs.putString("lang", cfgLang);
   prefs.end();
+}
+
+// Reset counter: every boot increments it, staying up RESET_WINDOW_MS clears it.
+// Returns true when the user reset the device RESET_COUNT_PORTAL times in a row.
+static bool bumpResetCounter() {
+  prefs.begin("hud", false);
+  uint8_t n = prefs.getUChar("rst", 0) + 1;
+  prefs.putUChar("rst", n);
+  prefs.end();
+  Serial.printf("[cfg] quick-reset count %u/%u\n", n, RESET_COUNT_PORTAL);
+  return n >= RESET_COUNT_PORTAL;
+}
+static void clearResetCounter() {
+  Preferences p; p.begin("hud", false); p.putUChar("rst", 0); p.end();   // own handle: may run in a task
+}
+// Clears the counter once the device has been up RESET_WINDOW_MS, even while setup() still
+// blocks in the WiFi connect / portal.
+static void resetCounterTask(void*) {
+  vTaskDelay(pdMS_TO_TICKS(RESET_WINDOW_MS));
+  clearResetCounter();
+  vTaskDelete(NULL);
+}
+
+// Language picker for the portal: a <select> that writes into the hidden "lang" field.
+static String langSelectHtml() {
+  String h = F("<br/><label for='langsel'>Language / Sprache / Idioma / Язык</label>"
+               "<select id='langsel' style='width:100%;padding:5px;font-size:1em;margin:5px 0'"
+               " onchange=\"document.getElementById('lang').value=this.value\">");
+  for (uint8_t i = 0; i < LANG_COUNT; i++) {
+    h += F("<option value='"); h += LANG_CODE[i]; h += '\'';
+    if (i == lang) h += F(" selected");
+    h += '>'; h += LANG_NAME[i]; h += F("</option>");
+  }
+  h += F("</select>");
+  return h;
 }
 static void buildWxUrl() {
   snprintf(wxUrl, sizeof(wxUrl),
@@ -443,22 +519,43 @@ void setup() {
   for (int i=0;i<FORECAST_STORE;i++) wx.hourly[i]=0;
 
   loadConfig();
+  bool forcePortal = bumpResetCounter();
+  if (forcePortal) clearResetCounter();
+  else xTaskCreate(resetCounterTask, "rstcnt", 3072, nullptr, 1, nullptr);
 
-  // WiFi + optional location config via captive portal.
-  showSetupMsg("WiFi Setup", "join hotspot:", AP_NAME);
+  // WiFi + language + optional location config via captive portal.
+  showSetupMsg(TR.setupTitle, TR.setupJoin, AP_NAME);
   WiFiManager wm;
+  String langHtml = langSelectHtml();
+  WiFiManagerParameter pLangSel(langHtml.c_str());
+  WiFiManagerParameter pLang("lang", "", cfgLang, sizeof(cfgLang)-1, "type='hidden'", WFM_NO_LABEL);
   WiFiManagerParameter pCity("city", "City (label)",     cfgCity, sizeof(cfgCity)-1);
   WiFiManagerParameter pLat ("lat",  "Latitude",         cfgLat,  sizeof(cfgLat)-1);
   WiFiManagerParameter pLon ("lon",  "Longitude",        cfgLon,  sizeof(cfgLon)-1);
   WiFiManagerParameter pTz  ("tz",   "Timezone (POSIX)", cfgTz,   sizeof(cfgTz)-1);
+  wm.addParameter(&pLangSel); wm.addParameter(&pLang);
   wm.addParameter(&pCity); wm.addParameter(&pLat); wm.addParameter(&pLon); wm.addParameter(&pTz);
   wm.setSaveConfigCallback(onSaveCfg);
+  wm.setSaveParamsCallback(onSaveCfg);
+  // "Setup" page lets users change language/location without re-entering WiFi credentials.
+  const char* menu[] = {"wifi", "param", "info", "exit"};
+  wm.setMenu(menu, 4);
   wm.setConfigPortalTimeout(PORTAL_TIMEOUT_S);
   wm.setConnectTimeout(20);
 
-  bool connected = wm.autoConnect(AP_NAME);
+  bool connected;
+  if (forcePortal) {
+    showSetupMsg(TR.setupHold, TR.setupJoin, AP_NAME);
+    wm.startConfigPortal(AP_NAME);
+    connected = (WiFi.status() == WL_CONNECTED);
+    if (!connected) connected = wm.autoConnect(AP_NAME);   // portal left via Exit/timeout: use saved WiFi
+  } else {
+    connected = wm.autoConnect(AP_NAME);
+  }
 
   if (shouldSaveCfg) {
+    strlcpy(cfgLang, LANG_CODE[langFromCode(pLang.getValue())], sizeof(cfgLang));
+    lang = langFromCode(cfgLang);
     strlcpy(cfgCity, pCity.getValue(), sizeof(cfgCity));
     strlcpy(cfgLat,  pLat.getValue(),  sizeof(cfgLat));
     strlcpy(cfgLon,  pLon.getValue(),  sizeof(cfgLon));
@@ -469,10 +566,10 @@ void setup() {
   buildWxUrl();
   setenv("TZ", cfgTz, 1); tzset();
   if (connected) {
-    showSetupMsg("WiFi OK", "syncing time", "NTP...");
+    showSetupMsg(TR.wifiOk, TR.syncing, "NTP...");
     configTzTime(cfgTz, NTP1, NTP2, NTP3);
   } else {
-    showSetupMsg("No WiFi", "offline", "clock only after sync");
+    showSetupMsg(TR.wifiNo, TR.offline, TR.clockAfterSync);
   }
   lastResync = millis(); screenStart = millis();
 }
@@ -506,7 +603,7 @@ void loop() {
   if (!timeValid){
     centerText(120,98,"SYNC",3,L_IVORY);
     float a=(millis()%1500)/1500.0f*360.0f, sx,sy; polar(a,58,sx,sy); gfx->fillCircle(sx,sy,4,L_AMBER);
-    centerText(120,150,online?"WLAN OK - warte NTP":"kein WLAN",1,online?L_ICE:L_AMBER);
+    centerText(120,150,online?TR.waitNtp:TR.noWifi,1,online?L_ICE:L_AMBER);
   } else {
     if (millis()-screenStart > SCREENS[screen].dwell){
       screen=(screen+1)%SCREEN_COUNT; screenStart=millis();

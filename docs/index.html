@@ -62,7 +62,7 @@
   <div class="cards">
     <div class="card">
       <h3>🛰️ GC9A01 HUD</h3>
-      <p>Rotating info display: clock, weather, daylight & date — plus a random animation show. Sets up WiFi &amp; location in your browser on first boot.</p>
+      <p>Rotating info display: clock, weather, daylight & date — plus a random animation show. Sets up WiFi, language &amp; location in your browser on first boot. 🇩🇪 🇬🇧 🇪🇸 🇵🇹 🇷🇺</p>
       <esp-web-install-button manifest="firmware/hud/manifest.json">
         <button slot="activate">Flash HUD</button>
       </esp-web-install-button>
@@ -128,18 +128,22 @@
   <h2>HUD first-time setup</h2>
   <p class="note">
     On first boot the HUD shows <b>“WiFi Setup — join hotspot: GC9A01-HUD-Setup”</b>.
-    Connect your phone/laptop to that WiFi network; a captive portal opens where you:
+    Connect your phone/laptop to that WiFi network; a captive portal opens (if not, open
+    <code>http://192.168.4.1</code>) where you:
   </p>
   <ol class="note">
     <li>pick your home WiFi and enter the password,</li>
+    <li>choose the <b>display language</b>: Deutsch, English, Español, Português or Русский,</li>
     <li>optionally set <b>City</b> (display label), <b>Latitude</b>, <b>Longitude</b> and
         <b>Timezone</b> (POSIX, e.g. <code>CET-1CEST,M3.5.0,M10.5.0/3</code>) for weather &amp; clock.</li>
   </ol>
   <p class="note">
     Settings are stored on the device (flash/NVS). Time comes from NTP, weather from
     <a href="https://open-meteo.com" target="_blank">Open-Meteo</a> (no API key). No cloud, no account,
-    no telemetry. Defaults to Berlin if you skip the location fields. To change WiFi/location later,
-    just flash again (it re-opens the portal on erase).
+    no telemetry. Defaults to Berlin / German if you skip the fields. To change language, WiFi or location later,
+    reset or power-cycle the device <b>3 times in a row</b> (each within ~5&nbsp;s after the display
+    lights up) — the setup hotspot opens again; the <b>Setup</b> menu entry changes language/location
+    without re-entering the WiFi password.
   </p>
 
   <footer>

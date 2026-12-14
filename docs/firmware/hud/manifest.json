@@ -1,6 +1,6 @@
 {
   "name": "GC9A01 HUD",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "new_install_prompt_erase": true,
   "builds": [
     {
