@@ -79,12 +79,13 @@ desktop, plug the ESP32-C3 in via USB-C, and click a flash button. That's it.
 #### HUD first-time setup
 
 On first boot the HUD opens a WiFi hotspot **`GC9A01-HUD-Setup`**. Connect a
-phone/laptop to it; a captive portal appears where you:
+phone/laptop to it; a captive portal appears — tap **Configure**, one page holds everything:
 
 1. select your home WiFi and enter the password;
 2. choose the **display language** (Deutsch / English / Español / Português / Русский);
-3. optionally set **City** (display label), **Latitude**, **Longitude** and
-   **Timezone** (POSIX, e.g. `CET-1CEST,M3.5.0,M10.5.0/3`) for weather and the clock.
+3. pick your city from the **quick pick** list (fills name, latitude, longitude and
+   timezone) or enter them yourself; the **timezone** can also be picked from a list
+   (raw POSIX string, e.g. `CET-1CEST,M3.5.0,M10.5.0/3`, for anything else).
 
 If the portal page does not pop up by itself, open **`http://192.168.4.1`** in the
 browser while connected to the hotspot. The portal stays open for 3 minutes.
@@ -95,8 +96,9 @@ skip the fields.
 
 **Change language, WiFi or location later:** reset or power-cycle the device **3 times
 in a row**, each time within ~5 s after the display lights up. The hotspot
-`GC9A01-HUD-Setup` opens again with your current settings; the **Setup** menu entry
-changes language/location without re-entering the WiFi password.
+`GC9A01-HUD-Setup` opens again with your current settings. Leave SSID and password
+empty and press **Save** to keep the current WiFi — the portal closes and the HUD
+continues with the new settings.
 
 ### 2. Self-compile (arduino-cli)
 

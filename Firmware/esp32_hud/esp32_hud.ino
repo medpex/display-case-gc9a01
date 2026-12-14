@@ -33,6 +33,7 @@
 #include <math.h>
 #include <font/glcdfont.h>   // classic 5x7 font table (used by the UTF-8 text renderer)
 #include "i18n.h"            // UI strings DE/EN/ES/PT/RU + extra glyphs
+#include "portal.h"          // setup-portal look, language / city / timezone pickers
 
 // loopTask stack bump (inline TLS fetch needs headroom)
 SET_LOOP_TASK_STACK_SIZE(16 * 1024);
@@ -61,7 +62,7 @@ static const uint8_t  RESET_COUNT_PORTAL = 3;
 static const uint32_t RESET_WINDOW_MS    = 5000;
 
 // runtime config (loaded from NVS or defaults)
-char cfgCity[24], cfgLat[16], cfgLon[16], cfgTz[48], cfgLang[4];
+char cfgCity[48], cfgLat[16], cfgLon[16], cfgTz[48], cfgLang[4];
 Lang lang = LANG_DE;
 #define TR (LANGS[lang])         // current language string table
 char wxUrl[352];                 // built from cfgLat/cfgLon at boot
@@ -468,19 +469,6 @@ static void resetCounterTask(void*) {
   vTaskDelete(NULL);
 }
 
-// Language picker for the portal: a <select> that writes into the hidden "lang" field.
-static String langSelectHtml() {
-  String h = F("<br/><label for='langsel'>Language / Sprache / Idioma / Язык</label>"
-               "<select id='langsel' style='width:100%;padding:5px;font-size:1em;margin:5px 0'"
-               " onchange=\"document.getElementById('lang').value=this.value\">");
-  for (uint8_t i = 0; i < LANG_COUNT; i++) {
-    h += F("<option value='"); h += LANG_CODE[i]; h += '\'';
-    if (i == lang) h += F(" selected");
-    h += '>'; h += LANG_NAME[i]; h += F("</option>");
-  }
-  h += F("</select>");
-  return h;
-}
 static void buildWxUrl() {
   snprintf(wxUrl, sizeof(wxUrl),
     "https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s"
@@ -489,7 +477,27 @@ static void buildWxUrl() {
     "&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset"
     "&timezone=auto&forecast_days=2", cfgLat, cfgLon);
 }
+static WiFiManager* wmPtr = nullptr;
 static void onSaveCfg() { shouldSaveCfg = true; }
+// Settings saved on the Configure page. With SSID + password left empty and a WiFi already
+// stored, this was a settings-only change: close the portal and keep the current WiFi.
+static void onSaveParams() {
+  shouldSaveCfg = true;
+  if (wmPtr && wmPtr->server && wmPtr->server->arg("s").length() == 0 &&
+      wmPtr->server->arg("p").length() == 0 && wmPtr->getWiFiIsSaved()) {
+    Serial.println("[cfg] settings saved, keeping stored WiFi -> closing portal");
+    wmPtr->stopConfigPortal();   // blocking portal: just sets the abort flag, page still gets sent
+  }
+}
+// (Re)connect with the WiFi credentials stored by WiFiManager.
+static bool connectSavedWifi(uint32_t timeoutMs) {
+  if (WiFi.status() == WL_CONNECTED) return true;
+  if (!wmPtr || !wmPtr->getWiFiIsSaved()) return false;
+  WiFi.mode(WIFI_STA); WiFi.begin();
+  uint32_t t0 = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - t0 < timeoutMs) delay(100);
+  return WiFi.status() == WL_CONNECTED;
+}
 
 // Show a static message screen (used before/while the WiFi portal is open).
 static void showSetupMsg(const char* l1, const char* l2, const char* l3) {
@@ -525,21 +533,39 @@ void setup() {
 
   // WiFi + language + optional location config via captive portal.
   showSetupMsg(TR.setupTitle, TR.setupJoin, AP_NAME);
-  WiFiManager wm;
-  String langHtml = langSelectHtml();
-  WiFiManagerParameter pLangSel(langHtml.c_str());
+  WiFi.mode(WIFI_STA);   // init WiFi so the stored SSID can be shown in the portal
+  WiFiManager wm; wmPtr = &wm;
+  // --- portal look: dark HUD theme, one "Configure" page for everything ---
+  wm.setTitle("GC9A01 HUD");
+  wm.setClass("invert");
+  wm.setCustomHeadElement(PORTAL_HEAD);
+  wm.setCustomMenuHTML(PORTAL_MENU);
+  std::vector<const char*> menu = {"custom"};
+  wm.setMenu(menu);
+  wm.setShowInfoUpdate(false);
+  wm.setShowInfoErase(false);
+
+  // --- extra fields on the Configure page (custom HTML + real form fields) ---
+  String htDisplay = portalDisplaySection(lang, wm.getWiFiSSID(true));
+  String htLoc     = portalLocationSection(cfgCity);
+  String htTz      = portalTzSelect(cfgTz);
+  WiFiManagerParameter pDisplay(htDisplay.c_str());
   WiFiManagerParameter pLang("lang", "", cfgLang, sizeof(cfgLang)-1, "type='hidden'", WFM_NO_LABEL);
-  WiFiManagerParameter pCity("city", "City (label)",     cfgCity, sizeof(cfgCity)-1);
-  WiFiManagerParameter pLat ("lat",  "Latitude",         cfgLat,  sizeof(cfgLat)-1);
-  WiFiManagerParameter pLon ("lon",  "Longitude",        cfgLon,  sizeof(cfgLon)-1);
-  WiFiManagerParameter pTz  ("tz",   "Timezone (POSIX)", cfgTz,   sizeof(cfgTz)-1);
-  wm.addParameter(&pLangSel); wm.addParameter(&pLang);
-  wm.addParameter(&pCity); wm.addParameter(&pLat); wm.addParameter(&pLon); wm.addParameter(&pTz);
+  WiFiManagerParameter pLoc(htLoc.c_str());
+  WiFiManagerParameter pCity("city", "Name on display", cfgCity, sizeof(cfgCity)-1, "autocapitalize='characters'");
+  WiFiManagerParameter pTwoA("<div class='two'><div>");
+  WiFiManagerParameter pLat ("lat",  "Latitude",  cfgLat, sizeof(cfgLat)-1, "inputmode='decimal'");
+  WiFiManagerParameter pTwoB("</div><div>");
+  WiFiManagerParameter pLon ("lon",  "Longitude", cfgLon, sizeof(cfgLon)-1, "inputmode='decimal'");
+  WiFiManagerParameter pTwoC("</div></div>");
+  WiFiManagerParameter pTzSel(htTz.c_str());
+  WiFiManagerParameter pTz  ("tz",   "POSIX timezone (advanced)", cfgTz, sizeof(cfgTz)-1,
+                             "autocorrect='off' autocapitalize='none' spellcheck='false'");
+  WiFiManagerParameter* params[] = { &pDisplay, &pLang, &pLoc, &pCity, &pTwoA, &pLat, &pTwoB, &pLon,
+                                     &pTwoC, &pTzSel, &pTz };
+  for (auto* p : params) wm.addParameter(p);
   wm.setSaveConfigCallback(onSaveCfg);
-  wm.setSaveParamsCallback(onSaveCfg);
-  // "Setup" page lets users change language/location without re-entering WiFi credentials.
-  const char* menu[] = {"wifi", "param", "info", "exit"};
-  wm.setMenu(menu, 4);
+  wm.setSaveParamsCallback(onSaveParams);
   wm.setConfigPortalTimeout(PORTAL_TIMEOUT_S);
   wm.setConnectTimeout(20);
 
@@ -547,11 +573,12 @@ void setup() {
   if (forcePortal) {
     showSetupMsg(TR.setupHold, TR.setupJoin, AP_NAME);
     wm.startConfigPortal(AP_NAME);
-    connected = (WiFi.status() == WL_CONNECTED);
-    if (!connected) connected = wm.autoConnect(AP_NAME);   // portal left via Exit/timeout: use saved WiFi
   } else {
-    connected = wm.autoConnect(AP_NAME);
+    wm.autoConnect(AP_NAME);
   }
+  // portal closed via settings-only save / Exit / timeout: fall back to the stored WiFi
+  connected = connectSavedWifi(15000);
+  wmPtr = nullptr;       // wm goes out of scope at the end of setup()
 
   if (shouldSaveCfg) {
     strlcpy(cfgLang, LANG_CODE[langFromCode(pLang.getValue())], sizeof(cfgLang));
